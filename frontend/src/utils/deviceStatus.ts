@@ -3,10 +3,10 @@ import type { Device, DeviceStatus, ServiceStatus } from '@/types'
 type DeviceStatusSource = Pick<Device, 'status' | 'computed_status' | 'is_online'>
 type DeviceServiceStatusSource = DeviceStatusSource & Pick<Device, 'service_status' | 'computed_service_status'>
 type DeviceContainerStatusSource = DeviceStatusSource & Pick<Device, 'container_status'>
-type DeviceFrpStatusSource = DeviceStatusSource & Pick<Device, 'frp_status'>
+type DeviceFrpStatusSource = DeviceStatusSource & Pick<Device, 'frp_status' | 'frp_health' | 'frp_enabled'>
 
 export type DisplayContainerStatus = Device['container_status'] | 'unknown'
-export type DisplayFrpStatus = NonNullable<Device['frp_status']> | 'offline'
+export type DisplayFrpStatus = NonNullable<Device['frp_health']>['state'] | 'offline'
 
 export const getDeviceDisplayStatus = (device: DeviceStatusSource): DeviceStatus => {
   return device.computed_status ?? device.status
@@ -33,9 +33,13 @@ export const getDeviceDisplayContainerStatus = (device: DeviceContainerStatusSou
   return device.container_status
 }
 
-export const getDeviceDisplayFrpStatus = (device: DeviceFrpStatusSource): DisplayFrpStatus => {
+export const getDeviceDisplayFrpStatus = (device: DeviceFrpStatusSource, now = Date.now() / 1000): DisplayFrpStatus => {
+  if (device.frp_enabled === false || device.frp_health?.state === 'disabled') return 'disabled'
   if (!isDeviceCurrentlyOnline(device)) {
     return 'offline'
   }
-  return device.frp_status ?? 'disconnected'
+  const checked = device.frp_health?.checked_at
+  // 旧接口和过期快照不能沿用 Agent 曾经上报的绿色 connected。
+  if (typeof checked !== 'number' || now - checked > 90 || checked > now + 1) return 'unknown'
+  return device.frp_health?.state ?? 'unknown'
 }

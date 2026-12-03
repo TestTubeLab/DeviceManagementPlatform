@@ -52,12 +52,22 @@ export interface Device {
   frp_web_port?: number | null
   frp_public_access?: boolean
   frp_status?: FrpStatus
+  frp_health?: FrpHealth
   frp_last_check?: string | null
   frp_stop_requested_at?: string | null
   can_reassign_ports?: boolean
   frp_error_message?: string
   ssh_connection_string?: string | null
   web_access_url?: string | null
+}
+
+/** 平台实际探测的远程通道状态，与设备心跳和本机服务健康相互独立。 */
+export interface FrpHealth {
+  state: 'connected' | 'disconnected' | 'degraded' | 'unknown' | 'disabled'
+  checked_at: number | null
+  ssh_reachable: boolean | null
+  web_reachable: boolean | null
+  error: string
 }
 
 export interface FrpConfig {

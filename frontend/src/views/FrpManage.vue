@@ -231,9 +231,7 @@
         </el-table-column>
         <el-table-column label="隧道状态" min-width="120">
           <template #default="{ row }">
-            <el-tag :type="getFrpTagType(row.frp_status)">
-              {{ getFrpStatusText(row.frp_status) }}
-            </el-tag>
+            <FrpHealthBadge :device="row" />
           </template>
         </el-table-column>
         <el-table-column label="SSH命令" min-width="260">
@@ -276,12 +274,13 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, RefreshRight, VideoPause, VideoPlay } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
+import FrpHealthBadge from '@/components/FrpHealthBadge.vue'
 import {
   getFrpOverview, updateFrpConfig, syncFrpConfig, controlFrpService,
   setFrpPublicAccess, updateFrpPort, resetFrpPorts,
 } from '@/api/frp'
 import { setDeviceFrpEnabled } from '@/api/device'
-import type { Device, FrpOverview, FrpServiceStatus, FrpStatus } from '@/types'
+import type { Device, FrpOverview, FrpServiceStatus } from '@/types'
 import { copyToClipboard } from '@/utils/clipboard'
 
 const router = useRouter()
@@ -535,26 +534,6 @@ const getServiceStatusText = (status?: FrpServiceStatus) => {
     unknown: '未知',
   }
   return map[status || 'unknown'] || '未知'
-}
-
-const getFrpTagType = (status?: FrpStatus) => {
-  const map: Record<string, string> = {
-    connected: 'success',
-    disconnected: 'info',
-    connecting: 'warning',
-    error: 'danger',
-  }
-  return map[status || 'disconnected'] || 'info'
-}
-
-const getFrpStatusText = (status?: FrpStatus) => {
-  const map: Record<string, string> = {
-    connected: '已连接',
-    disconnected: '未连接',
-    connecting: '连接中',
-    error: '异常',
-  }
-  return map[status || 'disconnected'] || '未连接'
 }
 
 const getDeviceStatusTagType = (status?: Device['status']) => {

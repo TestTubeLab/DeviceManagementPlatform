@@ -17,11 +17,15 @@
     
     <div class="card-body">
       <div class="info-row">
-        <span class="label">服务状态:</span>
+        <span class="label">本机服务:</span>
         <span class="value">
           <span class="service-indicator" :class="serviceStatusClass"></span>
           {{ serviceStatusText }}
         </span>
+      </div>
+      <div class="info-row">
+        <span class="label">远程通道:</span>
+        <FrpHealthBadge :device="device" />
       </div>
       <div class="info-row">
         <span class="label">IP地址:</span>
@@ -86,6 +90,7 @@ import { computed } from 'vue'
 import { Monitor } from '@element-plus/icons-vue'
 import type { Device } from '@/types'
 import StatusBadge from './StatusBadge.vue'
+import FrpHealthBadge from './FrpHealthBadge.vue'
 import {
   getDeviceDisplayServiceStatus,
   getDeviceDisplayStatus,

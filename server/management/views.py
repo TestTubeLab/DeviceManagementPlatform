@@ -33,6 +33,7 @@ from .models import (
 )
 from .models import DeviceSshManagement
 from .frp_firewall import firewall_status, publish_frp_firewall_policy, reassignable_after_stop, update_directory
+from .frp_health import check_frp_health
 from .serializers import (
     DeviceSerializer, DeploymentTaskSerializer,
     UpdateTaskSerializer, DeviceLogSerializer, DockerImageSerializer,
@@ -445,12 +446,12 @@ def run_frp_host_helper(command, input_text=None, timeout=60, check=True):
     return run_docker_command(args, input_text=input_text, timeout=timeout, check=check)
 
 
-def get_frps_service_snapshot():
+def get_frps_service_snapshot(timeout: int = 60) -> dict:
     """获取 FRP 服务容器状态。"""
     runtime = get_frp_runtime_settings()
     result = run_docker_command(
         ['inspect', runtime['container_name'], '--format', '{{json .State}}'],
-        check=False
+        check=False, timeout=timeout,
     )
     if result.returncode != 0:
         return {
@@ -727,7 +728,28 @@ class DeviceViewSet(viewsets.ModelViewSet):
         if device.status in ['offline', 'waiting']:
             device.status = 'online'
         
-        device.save()
+        # 心跳不能把并发探测或管理员刚修改的 config 覆盖回旧快照。
+        for _ in range(3):
+            current = Device.objects.get(pk=device.pk)
+            latest_config = dict(current.config or {})
+            for key in ('agent_version', 'agent_release_bundle', 'frp_config_version'):
+                if key in (device.config or {}):
+                    latest_config[key] = device.config[key]
+            device.config = latest_config
+            device.status = 'online' if current.status in {'offline', 'waiting'} else current.status
+            fields = [
+                'current_version', 'cpu_usage', 'memory_usage', 'disk_usage', 'last_heartbeat',
+                'ip_address', 'mac_address', 'hardware_fingerprint', 'container_status',
+                'container_name', 'container_uptime', 'service_status', 'service_response_time',
+                'last_health_check', 'config', 'status',
+            ]
+            if Device.objects.filter(pk=device.pk, config=current.config, status=current.status).update(
+                **{field: getattr(device, field) for field in fields}
+            ):
+                break
+        else:
+            # 其它并发心跳已更新记录；下个周期再试，不覆盖配置或重复领取任务。
+            return Response({'command': 'none'})
         
         # 检查是否有待执行的任务
         pending_deployment = DeploymentTask.objects.filter(
@@ -744,9 +766,10 @@ class DeviceViewSet(viewsets.ModelViewSet):
         
         # 消费旧更新标记时，完整包和纳管设备继续领取正常部署任务。
         if device.config and device.config.get('pending_agent_update'):
-            device.config['pending_agent_update'] = False
-            device.save(update_fields=['config'])
-            if not requires_trusted_agent_upgrade(device):
+            previous = device.config
+            changed = {**previous, 'pending_agent_update': False}
+            claimed_update = Device.objects.filter(pk=device.pk, config=previous).update(config=changed)
+            if claimed_update and not requires_trusted_agent_upgrade(device):
                 response_data = {"command": "update_agent"}
         if response_data['command'] == 'none' and pending_deployment:
             response_data = {
@@ -790,6 +813,26 @@ class DeviceViewSet(viewsets.ModelViewSet):
                 # 配置版本变更，需要更新
                 response_data['frp_update_required'] = True
                 response_data['frp_config'] = build_frp_config_for_device(device, frp_cfg)
+
+        # 同版本的失效隧道也能恢复；不改变 Agent、端口或全局配置版本。
+        # 正常更新指令优先，避免一次心跳同时触发升级和通道重启。
+        recover = check_frp_health(
+            device, frp_cfg,
+            allow_recovery=(response_data.get('command') == 'none'
+                            and not response_data.get('frp_update_required')
+                            and not response_data.get('frp_disable_required')),
+        )
+        if recover:
+            # 探测期间可能发生停用/策略变更，使用最新状态重新校验授权。
+            device.refresh_from_db()
+            frp_cfg.refresh_from_db()
+            configuration = build_frp_config_for_device(device, frp_cfg) if is_frp_enabled_for_device(device, frp_cfg) else None
+            if configuration:
+                response_data.update(frp_update_required=True, frp_config=configuration)
+        if should_disable_frp_for_device(device, frp_cfg):
+            response_data.pop('frp_update_required', None)
+            response_data.pop('frp_config', None)
+            response_data['frp_disable_required'] = True
         
         return Response(response_data)
     
@@ -1583,7 +1626,7 @@ class DeviceViewSet(viewsets.ModelViewSet):
         device.frp_status = frp_status
         device.frp_error_message = error_message if frp_status == 'error' else ''
         device.frp_last_check = timezone.now()
-        device.save()
+        device.save(update_fields=['frp_status', 'frp_error_message', 'frp_last_check'])
 
         return Response({'message': 'ok'})
 

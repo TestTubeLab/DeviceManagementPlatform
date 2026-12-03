@@ -4,6 +4,9 @@
 from urllib.parse import urlsplit
 
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
+from django.db import transaction
+from .frp_health import RECOVERY_KEY, RUNTIME_KEY, display_health
 from .models import (
     Device, DeploymentTask, UpdateTask, DeviceLog, DockerImage,
     CodePackage, Project, ProjectConfig, ProjectDeployment, DeviceConfigHistory,
@@ -20,12 +23,47 @@ class DeviceSerializer(serializers.ModelSerializer):
     agent_version = serializers.SerializerMethodField()
     ssh_connection_string = serializers.SerializerMethodField()
     web_access_url = serializers.SerializerMethodField()
+    frp_health = serializers.SerializerMethodField()
+
+    def get_frp_health(self, obj: Device) -> dict:
+        """仅展示已核验快照，查询接口不探测或恢复设备。"""
+        return display_health(obj)
+
+    def validate_config(self, value: dict) -> dict:
+        """保留平台探测状态；自动恢复开关只能由管理员显式修改。"""
+        if not isinstance(value, dict):
+            raise serializers.ValidationError('设备 config 必须为对象')
+        previous = (self.instance.config or {}) if self.instance else {}
+        if RUNTIME_KEY in value:
+            raise serializers.ValidationError('FRP 核验状态为只读，不能通过 config 写入')
+        value = dict(value)
+        if RECOVERY_KEY in value:
+            if type(value[RECOVERY_KEY]) is not bool:
+                raise serializers.ValidationError('FRP 自动恢复开关必须为布尔值')
+            if value[RECOVERY_KEY] != previous.get(RECOVERY_KEY, False):
+                request = self.context.get('request')
+                if not request or not request.user.is_staff:
+                    raise PermissionDenied('仅管理员可以修改 FRP 自动恢复开关')
+        elif RECOVERY_KEY in previous:
+            value[RECOVERY_KEY] = previous[RECOVERY_KEY]
+        return value
+
+    def update(self, instance: Device, validated_data: dict) -> Device:
+        """配置编辑使用最新探测状态，不能用页面的旧快照覆盖心跳结果。"""
+        with transaction.atomic():
+            instance = Device.objects.select_for_update().get(pk=instance.pk)
+            if 'config' in validated_data:
+                if RUNTIME_KEY in (instance.config or {}):
+                    validated_data['config'][RUNTIME_KEY] = instance.config[RUNTIME_KEY]
+                if RECOVERY_KEY not in self.initial_data.get('config', {}) and RECOVERY_KEY in (instance.config or {}):
+                    validated_data['config'][RECOVERY_KEY] = instance.config[RECOVERY_KEY]
+            return super().update(instance, validated_data)
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
         # Legacy task payloads must not leak through the public device list/detail.
         if isinstance(data.get('config'), dict):
-            data['config'] = {key: value for key, value in data['config'].items() if key != 'log_tasks'}
+            data['config'] = {key: value for key, value in data['config'].items() if key not in {'log_tasks', RUNTIME_KEY}}
         return data
 
     class Meta:
@@ -71,6 +109,11 @@ class FrpDeviceSerializer(serializers.ModelSerializer):
     ssh_connection_string = serializers.SerializerMethodField()
     web_access_url = serializers.SerializerMethodField()
     can_reassign_ports = serializers.SerializerMethodField()
+    frp_health = serializers.SerializerMethodField()
+
+    def get_frp_health(self, obj: Device) -> dict:
+        """与设备卡片使用同一个核验来源。"""
+        return display_health(obj)
 
     class Meta:
         model = Device
@@ -78,7 +121,7 @@ class FrpDeviceSerializer(serializers.ModelSerializer):
             'id', 'device_id', 'name', 'ip_address',
             'status', 'computed_status', 'last_heartbeat', 'agent_version',
             'frp_enabled', 'frp_ssh_port', 'frp_web_port', 'frp_public_access',
-            'frp_status', 'frp_last_check', 'frp_stop_requested_at', 'can_reassign_ports',
+            'frp_status', 'frp_last_check', 'frp_health', 'frp_stop_requested_at', 'can_reassign_ports',
             'ssh_connection_string', 'web_access_url',
         ]
 
@@ -387,4 +430,5 @@ class FrpServerConfigSerializer(serializers.ModelSerializer):
         return Device.objects.filter(frp_enabled=True).count()
 
     def get_connected_devices_count(self, obj):
-        return Device.objects.filter(frp_enabled=True, frp_status='connected').count()
+        return sum(display_health(device, active=obj.is_active)['state'] == 'connected'
+                   for device in Device.objects.filter(frp_enabled=True))

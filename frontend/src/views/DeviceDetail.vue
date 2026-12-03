@@ -119,7 +119,7 @@
       <el-card shadow="hover" class="info-card" style="margin-top: 20px">
         <template #header>
           <div class="card-header-content">
-            <span class="card-title">服务状态</span>
+            <span class="card-title">本机服务状态</span>
             <el-tag 
               :type="getServiceTagType(deviceServiceStatus)" 
               size="large"
@@ -185,12 +185,7 @@
         <template #header>
           <div class="card-header-content">
             <span class="card-title">远程连接 (SSH/Web)</span>
-            <el-tag 
-              :type="getFrpTagType(deviceFrpStatus)" 
-              size="large"
-            >
-              {{ getFrpStatusText(deviceFrpStatus) }}
-            </el-tag>
+            <FrpHealthBadge :device="device" />
           </div>
         </template>
         <el-descriptions :column="2" border>
@@ -675,6 +670,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { Refresh, Setting, Delete, Edit, Document, Camera, Connection, Monitor, Calendar, Search, Download, FolderOpened } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useDeviceStore } from '@/stores/device'
+import FrpHealthBadge from '@/components/FrpHealthBadge.vue'
 import { 
   restartDevice, deleteDevice, updateDevice, getContainerLogs, updateAgent,
   getCurrentConfig, applyConfig, getConfigHistory, rollbackConfig,
@@ -719,7 +715,7 @@ const deviceFrpAlertText = computed(() => {
   if (!device.value || !deviceOnline.value) {
     return '设备当前离线，FRP 状态不是实时值'
   }
-  return device.value.frp_error_message || '设备 FRP 隧道尚未连接，请等待设备上线'
+  return device.value.frp_health?.error || '远程通道尚未核验，不能依据设备在线状态判断可访问'
 })
 
 const projects = ref<any[]>([])
@@ -942,28 +938,6 @@ const sshCommand = computed(() => {
   }
   return ''
 })
-
-const getFrpTagType = (status: DisplayFrpStatus) => {
-  const map: Record<string, string> = {
-    connected: 'success',
-    disconnected: 'warning',
-    connecting: 'warning',
-    error: 'danger',
-    offline: 'info',
-  }
-  return map[status] || 'info'
-}
-
-const getFrpStatusText = (status: DisplayFrpStatus) => {
-  const map: Record<string, string> = {
-    connected: '已连接',
-    disconnected: '未连接',
-    connecting: '连接中',
-    error: '连接错误',
-    offline: '设备离线',
-  }
-  return map[status] || '未知'
-}
 
 const copySshCommand = () => {
   const cmd = sshCommand.value
