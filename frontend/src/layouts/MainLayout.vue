@@ -227,8 +227,11 @@ onUnmounted(() => {
 
 <style scoped>
 .layout-container {
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
 }
+
+.layout-container > .el-container { min-height: 0; }
 
 .header {
   background: #fff;
@@ -296,8 +299,6 @@ onUnmounted(() => {
 .system-logs-layout .main-content { min-width: 0; }
 
 @media (min-width: 761px) {
-  .system-logs-layout { height: 100vh; height: 100dvh; }
-  .system-logs-layout > .el-container { min-height: 0; }
   .system-logs-layout .main-content { display: flex; }
 }
 

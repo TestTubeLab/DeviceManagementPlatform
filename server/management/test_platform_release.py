@@ -13,6 +13,7 @@ from rest_framework.test import APITestCase
 
 from .platform_release import ARCHIVE_NAME, PlatformRelease, ReleaseError, latest_release, version_key
 from .platform_updates import enqueue_update, update_job
+from .views import BUNDLED_AGENT_VERSION
 
 
 class ReleaseMetadataTests(SimpleTestCase):
@@ -71,6 +72,7 @@ class PlatformUpdateApiTests(APITestCase):
         self.client.force_authenticate(self.viewer)
         response = self.client.get("/api/platform/release/")
         self.assertTrue(response.data["update_available"])
+        self.assertEqual(response.data["latest_agent_version"], BUNDLED_AGENT_VERSION)
         self.assertIsNone(response.data["job"])
 
     def test_unavailable_updater_rejects_request_without_network_call(self):

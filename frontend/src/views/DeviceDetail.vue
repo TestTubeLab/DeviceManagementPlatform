@@ -197,7 +197,7 @@
               <code v-if="device.frp_public_access && sshCommand" style="font-family: monospace; background: #f5f7fa; padding: 4px 8px; border-radius: 4px">
                 {{ sshCommand }}
               </code>
-              <span v-else class="remote-tunnel-hint">公网直连已关闭，请通过 jetson_remote 管理隧道访问</span>
+              <span v-else>-</span>
               <el-button v-if="device.frp_public_access && sshCommand" type="primary" link size="small" @click="copySshCommand">
                 复制
               </el-button>
@@ -216,7 +216,7 @@
               >
                 {{ device.web_access_url }}
               </a>
-              <span v-else class="remote-tunnel-hint">公网直连已关闭，请通过 jetson_remote 管理隧道访问</span>
+              <span v-else>-</span>
               <el-button v-if="device.frp_public_access && device.web_access_url" type="primary" link size="small" @click="copyWebUrl">
                 复制
               </el-button>
@@ -1476,11 +1476,6 @@ watch([() => route.params.id, () => device.value?.device_id], () => {
   font-size: 16px;
   font-weight: 600;
   color: #303133;
-}
-
-.remote-tunnel-hint {
-  color: #909399;
-  font-size: 13px;
 }
 
 /* 服务状态样式 */

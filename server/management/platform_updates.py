@@ -16,6 +16,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .platform_release import DEFAULT_REPOSITORY, ReleaseError, latest_release, version_key
+from .views import BUNDLED_AGENT_VERSION
 
 
 ACTIVE = {"queued", "preparing", "switching", "rolling_back"}
@@ -116,6 +117,7 @@ class PlatformReleaseView(APIView):
         return Response({
             **snapshot,
             "current_version": running_version(),
+            "latest_agent_version": BUNDLED_AGENT_VERSION,
             "update_available": available_version(snapshot),
             "updater_ready": host_ready(directory),
             "job": update_job(directory) if request.user.is_staff else None,

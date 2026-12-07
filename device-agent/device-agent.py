@@ -18,6 +18,7 @@ import subprocess
 import requests
 import psutil
 from pathlib import Path
+from typing import List, Tuple
 import logging
 import re
 import selectors
@@ -31,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 # ==================== 配置 ====================
 BUNDLED_AGENT = isinstance(__loader__, zipimporter)
-AGENT_VERSION = "1.7.4"
+AGENT_VERSION = "1.7.5"
 CLOUD_SERVER = os.getenv("CLOUD_SERVER", "http://your-server.com/api")
 DEVICE_ID_FILE = os.getenv("DEVICE_ID_FILE", "/etc/device-id")
 VERSION_FILE = os.getenv("VERSION_FILE", "/work/.version")
@@ -1408,8 +1409,18 @@ def _extract_code_archive(archive_path, stage):
         directory.chmod(mode)
 
 
-def _carry_code_runtime(backup, stage, moved):
-    """Move original runtime inodes into the new tree, recording each move for rollback."""
+def _carry_code_runtime(backup: Path, stage: Path, moved: List[Tuple[Path, Path]]) -> None:
+    """将原运行数据移入暂存代码，并按移动顺序记录原路径和目标路径。
+
+    Args:
+        backup: 本次更新备份的原代码目录。
+        stage: 已校验的新代码暂存目录。
+        moved: 追加移动记录，供调用方失败时逆序恢复。
+
+    Raises:
+        ValueError: 受保护的配置或数据库目录是符号链接。
+        OSError: 运行数据移动失败，由外层事务恢复原目录。
+    """
     import shutil
 
     scopes = [backup] + [entry for entry in backup.iterdir()
@@ -1417,6 +1428,12 @@ def _carry_code_runtime(backup, stage, moved):
     runtime_paths = []
     for scope in scopes:
         runtime_paths.extend([scope / '.env', scope / 'localstore'])
+        # 只保留运行目录，不解释业务字段或使用废弃的迁移清单。
+        plugin_root = scope / 'config/plugins'
+        if (scope / 'config').is_symlink() or plugin_root.is_symlink():
+            raise ValueError('Plugin runtime configuration must not be a symlink')
+        if plugin_root.exists():
+            runtime_paths.append(plugin_root)
         server = scope / 'server'
         if server.is_symlink():
             raise ValueError('Runtime server directory must not be a symlink')

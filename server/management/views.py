@@ -41,8 +41,9 @@ from .serializers import (
     ProjectDeploymentSerializer, FrpServerConfigSerializer, FrpDeviceSerializer
 )
 
-# Agent 最新版本号（每次更新 Agent 时需要同步修改）
+# 单脚本兼容通道固定为 1.7.4，不能随完整包发版触发旧设备自动升级。
 AGENT_VERSION = "1.7.4"  # FRP 服务故障时通过现有心跳配置链路恢复
+BUNDLED_AGENT_VERSION = "1.7.5"
 FRP_WEB_LOCAL_PORT = 8088
 
 
@@ -1998,6 +1999,23 @@ class FrpManagementViewSet(viewsets.ViewSet):
 
 
 # ==================== Agent 版本管理 API ====================
+def legacy_agent_source() -> str:
+    """读取冻结的兼容脚本，不回退到新版完整包源码。
+
+    Returns:
+        供单脚本更新和旧安装入口使用的 1.7.4 源码。
+
+    Raises:
+        FileNotFoundError: 检出或镜像未包含兼容脚本。
+    """
+    for root in (settings.BASE_DIR, os.path.dirname(settings.BASE_DIR)):
+        path = os.path.join(root, 'device-agent', 'legacy', 'device-agent-1.7.4.py')
+        if os.path.isfile(path):
+            with open(path, encoding='utf-8') as source:
+                return source.read()
+    raise FileNotFoundError('Legacy Agent 1.7.4 script not found')
+
+
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def agent_version(request):
@@ -2018,19 +2036,9 @@ def agent_download(request):
     下载最新 Agent 脚本
     GET /api/agent/download/
     """
-    agent_path = os.path.join(settings.BASE_DIR, 'device-agent', 'device-agent.py')
-    
-    # Support both the container layout and running Django from the source checkout.
-    if not os.path.exists(agent_path):
-        agent_path = os.path.join(settings.BASE_DIR, '..', 'device-agent', 'device-agent.py')
-    if not os.path.exists(agent_path):
-        agent_path = '/app/device-agent/device-agent.py'
-    
-    if os.path.exists(agent_path):
-        with open(agent_path, 'r', encoding='utf-8') as f:
-            content = f.read()
-        return HttpResponse(content, content_type='text/plain')
-    else:
+    try:
+        return HttpResponse(legacy_agent_source(), content_type='text/plain')
+    except FileNotFoundError:
         return Response(
             {"error": "Agent script not found"},
             status=status.HTTP_404_NOT_FOUND
@@ -2748,32 +2756,8 @@ def get_agent_script(request):
     提供完整的Device Agent脚本下载
     GET /api/agent/device-agent.py
     """
-    import os
-    from django.conf import settings
-    
-    # 读取完整的device-agent.py文件
-    # 在Docker容器中路径是 /app/device-agent/device-agent.py
-    # 在本地开发环境中路径是 ../device-agent/device-agent.py
-    possible_paths = [
-        os.path.join(settings.BASE_DIR, 'device-agent', 'device-agent.py'),  # Docker: /app/device-agent/
-        os.path.join(settings.BASE_DIR, '..', 'device-agent', 'device-agent.py'),  # 本地开发
-    ]
-    
-    agent_path = None
-    for path in possible_paths:
-        if os.path.exists(path):
-            agent_path = path
-            break
-    
-    if not agent_path:
-        return Response(
-            {"error": "Agent script not found", "searched_paths": possible_paths},
-            status=status.HTTP_404_NOT_FOUND
-        )
-    
     try:
-        with open(agent_path, 'r', encoding='utf-8') as f:
-            agent_script = f.read()
+        agent_script = legacy_agent_source()
         
         # 动态替换CLOUD_SERVER地址
         host = request.get_host()

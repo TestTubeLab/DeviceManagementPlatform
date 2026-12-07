@@ -35,7 +35,7 @@ class ReleaseTests(unittest.TestCase):
         with zipfile.ZipFile(another) as archive:
             self.assertEqual(set(archive.namelist()), set(release.PACKAGE_FILES))
         output = subprocess.check_output([sys.executable, '-I', str(another), '--check'], text=True)
-        self.assertEqual(output.strip(), '1.7.4')
+        self.assertEqual(output.strip(), '1.7.5')
 
     def test_bundle_disables_the_legacy_updater_and_resolves_rollback_entry(self):
         code = """

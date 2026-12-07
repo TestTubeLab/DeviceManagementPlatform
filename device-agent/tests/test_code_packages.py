@@ -17,6 +17,64 @@ from .test_log_tasks import load_agent
 
 
 class CodePackageTests(unittest.TestCase):
+    def test_plugin_runtime_and_backups_survive_zip_and_tar_update(self) -> None:
+        """现场统一配置按原目录保留，代码包不能覆盖现场标定。"""
+        relative = 'MiddlewareServer/config/plugins/cleanTubeCheck/settings.yml'
+        runtime = self.target / relative
+        runtime.parent.mkdir(parents=True)
+        runtime.write_bytes(b'settings: {width_thresh: 77}')
+        backup = runtime.parent / 'bak/settings.yml-old.bak'
+        backup.parent.mkdir()
+        backup.write_bytes(b'original calibration')
+        inode = runtime.stat().st_ino
+        for builder in (self.zip_data, self.tar_data):
+            self.deploy(builder({'MiddlewareServer/app.py': b'updated code', relative: b'package defaults'}))
+            self.assertEqual(runtime.read_bytes(), b'settings: {width_thresh: 77}')
+            self.assertEqual(runtime.stat().st_ino, inode)
+            self.assertEqual(backup.read_bytes(), b'original calibration')
+
+    def test_root_runtime_and_legacy_names_are_preserved(self) -> None:
+        """根项目目录和旧配置名称原样保留，不按模板重建。"""
+        for name in ('settings.yml', 'config.yaml', 'legacy/settings.yml-old.bak'):
+            path = self.target / 'config/plugins/example' / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b'original')
+        self.deploy(self.zip_data({'config/plugins/example/settings.yml': b'package defaults'}))
+        for name in ('settings.yml', 'config.yaml', 'legacy/settings.yml-old.bak'):
+            self.assertEqual((self.target / 'config/plugins/example' / name).read_bytes(), b'original')
+
+    def test_plugin_runtime_survives_failed_install(self) -> None:
+        """新代码安装失败后，现场参数和备份随原目录一起回滚。"""
+        path = self.target / 'MiddlewareServer/config/plugins/example/settings.yml'
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b'original')
+        original = self.snapshot()
+        real_replace = os.replace
+
+        def fail_install(source, destination):
+            if Path(source).parent.name == 'stage' and Path(destination).parent == self.target:
+                raise OSError('synthetic install failure')
+            return real_replace(source, destination)
+
+        with patch.object(self.agent.os, 'replace', side_effect=fail_install):
+            with self.assertRaisesRegex(OSError, 'synthetic install failure'):
+                self.deploy(self.zip_data())
+        self.assertEqual(self.snapshot(), original)
+        self.assertEqual(list(self.parent.iterdir()), [self.target])
+
+    @unittest.skipUnless(os.name == 'posix', '符号链接保护使用 Linux 环境验证')
+    def test_symlink_plugin_root_is_rejected_without_touching_external_data(self) -> None:
+        """现场配置软链不被穿透搬运，拒绝更新并保留旧代码。"""
+        outside = self.parent / 'external'
+        outside.mkdir()
+        (outside / 'settings.yml').write_bytes(b'external data')
+        (self.target / 'MiddlewareServer/config/plugins').symlink_to(outside, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, 'must not be a symlink'):
+            self.deploy(self.zip_data())
+        self.assertEqual((outside / 'settings.yml').read_bytes(), b'external data')
+        self.assertTrue((self.target / 'MiddlewareServer/config/plugins').is_symlink())
+        self.assertEqual((self.target / 'MiddlewareServer/app.py').read_bytes(), b'old code')
+
     def setUp(self):
         self.agent = load_agent()
         self.temp = tempfile.TemporaryDirectory()

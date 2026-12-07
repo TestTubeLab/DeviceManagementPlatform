@@ -172,8 +172,6 @@
       <el-alert v-if="overview?.firewall.state !== 'applied'" class="firewall-alert"
         :type="getFirewallAlertType(overview?.firewall.state)" :closable="false"
         :title="getFirewallAlertText(overview?.firewall)" />
-      <el-alert class="access-hint" type="info" :closable="false"
-        title="关闭公网直连不会关闭 FRP 隧道；仍可通过 jetson_remote 经 212 回环转发管理设备。" />
 
       <el-table :data="filteredDevices" border>
         <el-table-column label="设备" min-width="220">
@@ -240,7 +238,7 @@
               <code class="ssh-code">{{ row.ssh_connection_string }}</code>
               <el-button type="primary" link @click="copyText(row.ssh_connection_string, 'SSH 命令')">复制</el-button>
             </div>
-            <span v-else class="text-muted">通过 jetson_remote 隧道</span>
+            <span v-else class="text-muted">-</span>
           </template>
         </el-table-column>
         <el-table-column label="Web访问" min-width="240">
@@ -249,18 +247,20 @@
               <code class="ssh-code">{{ row.web_access_url }}</code>
               <el-button type="primary" link @click="copyText(row.web_access_url, 'Web 地址')">复制</el-button>
             </div>
-            <span v-else class="text-muted">通过 jetson_remote 隧道</span>
+            <span v-else class="text-muted">-</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="190" fixed="right">
+        <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
-            <el-tooltip :content="portResetTitle(row)" :disabled="!!row.can_reassign_ports">
-              <span class="reset-action-wrap">
-                <el-button type="warning" link :icon="Refresh" :disabled="!row.can_reassign_ports"
-                  :loading="deviceLoadingId === row.device_id" @click="handleResetPorts(row)">重置端口</el-button>
-              </span>
-            </el-tooltip>
-            <el-button type="primary" link @click="goToDevice(row.device_id)">设备详情</el-button>
+            <div class="device-actions">
+              <el-tooltip :content="portResetTitle(row)" :disabled="!!row.can_reassign_ports">
+                <span class="reset-action-wrap">
+                  <el-button type="warning" link :icon="Refresh" :disabled="!row.can_reassign_ports"
+                    :loading="deviceLoadingId === row.device_id" @click="handleResetPorts(row)">重置</el-button>
+                </span>
+              </el-tooltip>
+              <el-button type="primary" link @click="goToDevice(row.device_id)">详情</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -490,7 +490,7 @@ const getFirewallAlertType = (state?: FrpOverview['firewall']['state']) =>
 const getFirewallAlertText = (firewall?: FrpOverview['firewall']) => {
   if (firewall?.state === 'error') return `宿主防火墙规则应用失败：${firewall.error || '请检查宿主更新服务日志'}`
   if (firewall?.state === 'pending') return '端口访问策略正在同步；同步完成前请以此状态为准，不要假定公网规则已经改变。'
-  return '宿主防火墙控制器未就绪；公网访问策略无法确认，设备仍可通过 SSH 隧道访问。'
+  return '宿主防火墙控制器未就绪；公网访问策略无法确认。'
 }
 
 const copyText = async (text: string, label = '内容') => {
@@ -641,6 +641,13 @@ onUnmounted(() => clearTimeout(firewallRefreshTimer))
   display: inline-flex;
 }
 
+.device-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
 .card-header {
   display: flex;
   justify-content: space-between;
@@ -665,10 +672,6 @@ onUnmounted(() => clearTimeout(firewallRefreshTimer))
 }
 
 .firewall-alert {
-  margin-bottom: 16px;
-}
-
-.access-hint {
   margin-bottom: 16px;
 }
 

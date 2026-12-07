@@ -11,6 +11,7 @@
       </template>
       <el-descriptions :column="1" border>
         <el-descriptions-item label="当前版本">{{ info?.current_version || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="Agent 最新版本">{{ info?.latest_agent_version || '—' }}</el-descriptions-item>
         <el-descriptions-item label="最新版本">{{ info?.latest?.version || '—' }}</el-descriptions-item>
         <el-descriptions-item label="最近检查">{{ formatTime(info?.checked_at) }}</el-descriptions-item>
       </el-descriptions>

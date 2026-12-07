@@ -22,6 +22,7 @@ export interface UpdateJob {
 
 interface ReleaseStatus {
   current_version: string
+  latest_agent_version?: string
   latest: { version: string; notes: string; url: string; published_at: string } | null
   update_available: boolean
   check_failed: boolean
